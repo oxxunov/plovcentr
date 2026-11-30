@@ -271,6 +271,28 @@ function renderPages() {
   rendered = true;
   $('load-error').hidden = true;
   watchSections();
+  revealPages();
+}
+
+/* Карточки проявляются при прокрутке в обе стороны: уходят с экрана — прячутся */
+let pgIO = null;
+function revealPages() {
+  if (pgIO) pgIO.disconnect();
+  if (reduceMotion || !('IntersectionObserver' in window)) return;
+  pgIO = new IntersectionObserver((ents) => {
+    for (const e of ents) {
+      const t = e.target;
+      if (e.isIntersecting) {
+        if (t.classList.contains('rv-off') || t.classList.contains('rv-up')) {
+          t.style.transitionDelay = (t._col || 0) * 70 + 'ms';
+          clearTimeout(t._dl); t._dl = setTimeout(() => { t.style.transitionDelay = ''; }, 700);
+        }
+        t.classList.remove('rv-off', 'rv-up');
+      }
+      else { const above = e.boundingClientRect.top < 0; t.classList.toggle('rv-up', above); t.classList.toggle('rv-off', !above); }
+    }
+  }, { threshold: 0.08 });
+  document.querySelectorAll('#sections .pg').forEach((p, i) => { p._col = i % 3; pgIO.observe(p); });
 }
 
 /* ═════════ Просмотр картинки на весь экран ═════════ */
@@ -826,5 +848,41 @@ function keepOffline() {
     reg.active.postMessage({ type: 'keep', urls, fetch: !saveData });
   }, 2500); // сначала дорисовываем то, что на экране
 }
+
+// первый экран: плашки и цифры проявляются при прокрутке в обе стороны
+(function revealHero() {
+  const els = [...document.querySelectorAll('.rv-h')];
+  if (!els.length || !('IntersectionObserver' in window)) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // счётчики: 0 → значение, повторяются каждый раз при возвращении к блоку
+  const countUp = (n, delay) => {
+    const to = parseFloat(n.dataset.count), dec = +(n.dataset.dec || 0), dur = 1300;
+    const fmt = (v) => v.toLocaleString('ru-RU', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    cancelAnimationFrame(n._raf); n.textContent = fmt(0);
+    const t0 = performance.now() + delay;
+    const step = (t) => {
+      const k = Math.min(Math.max((t - t0) / dur, 0), 1);
+      n.textContent = fmt(to * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) n._raf = requestAnimationFrame(step);
+    };
+    n._raf = requestAnimationFrame(step);
+  };
+  els.forEach((el, i) => { el._i = i; el.classList.add('rv-off'); });
+  const io = new IntersectionObserver((list) => {
+    list.forEach((e) => {
+      const el = e.target;
+      if (e.isIntersecting) {
+        el.style.transitionDelay = (Math.min(el._i, 4) * 70) + 'ms';
+        el.classList.remove('rv-off', 'rv-up');
+        setTimeout(() => { el.style.transitionDelay = ''; }, 700);
+        const n = el.querySelector('[data-count]');
+        if (n) countUp(n, Math.min(el._i, 4) * 70);
+      } else {
+        el.classList.add(e.boundingClientRect.top < 0 ? 'rv-up' : 'rv-off');
+      }
+    });
+  }, { threshold: 0.08 });
+  els.forEach((el) => io.observe(el));
+})();
 
 load();

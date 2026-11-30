@@ -55,6 +55,15 @@
   --cotton: #1C1F2A; --mist: #6F6B66; --chip: #F3EEE6; --float-bg: rgba(20,22,32,.72);
   color-scheme: light;
 }
+
+/* «Светло» — стиль ШАХСАЙТ: 60% светлый фон, 30% графит, 10% один акцент */
+:root[data-palette="svetlo"] {
+  --night: #F5F3EF; --glaze: #FFFFFF; --tile: #EFEBE4; --line: #E5DFD6;
+  --turq: #1E1A16; --turq-ink: #FFFFFF; --saffron: #C2410C; --hit-ink: #FFFFFF;
+  --cotton: #1E1A16; --mist: #6B625A; --chip: #F1EDE6; --float-bg: rgba(255,255,255,.86);
+  --r-card: 26px; --r-photo: 18px;
+  color-scheme: light;
+}
 :root[data-palette="khlopok"] .b-hit { background: #E39B1A; color: #231400; }
 :root[data-palette="khlopok"] .card { box-shadow: 0 1px 0 rgba(40,30,20,.06), 0 6px 18px -10px rgba(40,30,20,.18); }
 
@@ -397,3 +406,77 @@ figure.pg { margin: 0; cursor: default; }
 footer { flex-direction: column; text-align: center; }
 footer .about { margin: 0; max-width: 60ch; font: 400 .8rem/1.5 var(--body); color: var(--mist); }
 footer .foot-brand { display: flex; align-items: center; gap: 10px; }
+
+/* ═══ «Светло»: мягкие тени, приподнимание при наведении, светлый просмотр ═══ */
+:root[data-palette="svetlo"] .pg,
+:root[data-palette="svetlo"] .card { border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(30,26,22,.05), 0 8px 24px rgba(30,26,22,.06); border-radius: var(--r-card); }
+:root[data-palette="svetlo"] .tab { background: var(--glaze); border: 1px solid var(--line); color: var(--cotton); }
+:root[data-palette="svetlo"] .tab.on { color: #fff; background-color: transparent; border-color: transparent; }
+@media (hover: hover) {
+  :root[data-palette="svetlo"] .pg { transition: transform .25s ease, box-shadow .25s ease; }
+  :root[data-palette="svetlo"] .pg:hover { transform: translateY(-4px); box-shadow: 0 2px 4px rgba(30,26,22,.06), 0 16px 36px rgba(30,26,22,.12); }
+  :root[data-palette="svetlo"] .pg:hover img { transform: none; }
+}
+:root[data-palette="svetlo"] #viewer { background: rgba(245,243,239,.97); }
+:root[data-palette="svetlo"] .v-btn { background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(30,26,22,.10); }
+:root[data-palette="svetlo"] .v-info { background: #fff; }
+:root[data-palette="svetlo"] .v-chip { background: var(--tile); }
+:root[data-palette="svetlo"] .v-chip.v-price { background: #C2410C; color: #fff; }
+:root[data-palette="svetlo"] .b-off { background: rgba(30,26,22,.82); }
+/* появление карточек при прокрутке — в обе стороны */
+.pg.rv-off { opacity: 0; transform: translateY(18px); }
+.pg.rv-up { opacity: 0; transform: translateY(-18px); }
+.pg { transition: opacity .5s ease, transform .5s ease, box-shadow .25s ease; }
+@media (prefers-reduced-motion: reduce) { .pg.rv-off, .pg.rv-up { opacity: 1; transform: none; } }
+
+/* ===== Первый экран (Домодедово): фото с плашками + 4 цифры ===== */
+.hero { padding: 18px 0 6px; }
+.hero-line { margin: 0 0 16px; color: var(--mist); font: 500 .95rem/1.4 'Onest', system-ui, sans-serif; }
+.hero-ph { position: relative; margin: 0 6px; }
+.hero-ph img { width: 100%; aspect-ratio: 5/4; max-height: 520px; object-fit: cover; border-radius: 32px; display: block; background: var(--tile); box-shadow: 0 2px 4px rgba(30,26,22,.06), 0 16px 36px rgba(30,26,22,.12); }
+.hchip { position: absolute; background: rgba(255,255,255,.95); border: 1px solid var(--line); border-radius: 18px; padding: 12px 16px; box-shadow: 0 1px 2px rgba(30,26,22,.05), 0 8px 24px rgba(30,26,22,.08); font: 400 .9rem/1.3 'Onest', system-ui, sans-serif; color: #1E1A16; }
+.hchip b { display: block; font: 700 1.05rem/1.25 'Onest', system-ui, sans-serif; color: #1E1A16; }
+.hc1 { left: -6px; top: 18px; }
+.hc2 { right: -6px; bottom: 76px; }
+.hc3 { left: 14px; bottom: -22px; display: flex; align-items: center; gap: 12px; }
+.hchip .stars { color: #C2410C; letter-spacing: 1px; font-size: 1rem; }
+.hchip .live { display: inline-flex; align-items: center; gap: 7px; color: #1F7A4D; font-weight: 600; }
+.hchip .live i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px rgba(31,122,77,.14); }
+.hstats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-top: 46px; }
+.hstat { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; transition: transform .25s var(--ease), box-shadow .25s var(--ease); }
+.hstat:hover { transform: translateY(-3px); box-shadow: 0 2px 4px rgba(30,26,22,.06), 0 14px 30px rgba(30,26,22,.10); }
+.hstat b { display: block; font: 600 clamp(1.6rem, 3.6vw, 2.2rem)/1 var(--display); color: #1E1A16; }
+.hstat span { display: block; margin-top: 10px; color: var(--mist); font: 400 .95rem/1.4 'Onest', system-ui, sans-serif; }
+.num { font-variant-numeric: tabular-nums; }
+@media (max-width: 820px) { .hstats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 560px) { .hc1 { left: 8px; top: 10px; } .hc2 { right: 8px; bottom: 64px; } .hc3 { left: 8px; } .hero-ph { margin: 0; } }
+@media (min-width: 900px) {
+  .hero { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 0 40px; align-items: center; padding-top: 30px; padding-bottom: 40px; }
+  .hero-line { grid-column: 1 / -1; }
+  .hstats { grid-template-columns: repeat(2, minmax(0,1fr)); margin-top: 0; }
+}
+/* при поиске первый экран не нужен */
+#content:has(#search-bar:not([hidden])) .hero { display: none; }
+/* появление при прокрутке в обе стороны */
+.rv-h { transition: opacity .55s var(--ease), transform .55s var(--ease); }
+.rv-h.rv-off { opacity: 0; transform: translateY(20px); }
+.rv-h.rv-up { opacity: 0; transform: translateY(-20px); }
+@media (prefers-reduced-motion: reduce) { .rv-h, .rv-h.rv-off, .rv-h.rv-up { opacity: 1; transform: none; transition: none; } }
+
+/* ===== Новогоднее оформление (включается классом .ny из assets/ny.js) ===== */
+.ny-garland { position: absolute; left: 0; right: 0; top: 100%; height: 26px; pointer-events: none; z-index: 2; }
+.ny-wire { position: absolute; inset: 0 0 auto; width: 100%; height: 12px; }
+.ny-wire path { fill: none; stroke: #3B3129; stroke-width: 1.2; vector-effect: non-scaling-stroke; opacity: .55; }
+.ny-garland i { position: absolute; top: 8px; width: 8px; height: 12px; margin-left: -4px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: var(--c); box-shadow: 0 0 6px 1px var(--c), 0 0 14px 2px color-mix(in srgb, var(--c) 45%, transparent);
+  animation: nyBlink 2.2s var(--d) ease-in-out infinite; }
+.ny-garland i::before { content: ''; position: absolute; left: 2px; top: -3px; width: 4px; height: 4px; border-radius: 1px; background: #3B3129; }
+@keyframes nyBlink { 0%, 100% { opacity: 1; } 50% { opacity: .35; box-shadow: 0 0 2px 0 var(--c); } }
+.ny-snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 40; }
+#welcome .ny-hello { margin: 14px 0 0; font: 600 1.05rem/1.3 var(--display); color: #C2410C; animation: fadeUp .8s 1.2s var(--ease) both; }
+.ny-chip { right: -6px; top: 18px; text-align: right; }
+.ny-chip b { color: #C2410C; }
+.ny-branch { position: absolute; left: 34%; top: -16px; width: 150px; pointer-events: none; filter: drop-shadow(0 4px 6px rgba(30,26,22,.22)); }
+.ny-branch svg { width: 100%; height: auto; display: block; }
+@media (max-width: 560px) { .ny-chip { right: 8px; top: 10px; } .ny-branch { left: auto; right: 34%; width: 112px; top: -12px; } .ny .hc1 { top: 74px; } }
+@media (prefers-reduced-motion: reduce) { .ny-garland i { animation: none; } }
