@@ -3,9 +3,9 @@
 // Картинки меню (uploads/…) — навсегда из телефона: у каждой картинки своё имя,
 // новая картинка = новое имя, поэтому устареть они не могут.
 // Админка и данные меню (api/…) сюда не попадают — они всегда с сервера.
-const SHELL = 'pc-shell-b28';
+const SHELL = 'pc-shell-b33';
 const IMGS = 'pc-img-v1';
-const SHELL_FILES = ['./', 'assets/menu.css?v=28', 'assets/menu.js?v=28', 'assets/fonts/onest.woff', 'assets/fonts/unbounded.woff', 'assets/img/hero-plov.jpg', 'assets/ny.js?v=28'];
+const SHELL_FILES = ['./', 'assets/menu.css?v=33', 'assets/menu.js?v=33', 'assets/fonts/onest.woff', 'assets/fonts/unbounded.woff', 'assets/img/hero-plov.jpg', 'assets/ny.js?v=33'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).catch(() => {}).then(() => self.skipWaiting()));

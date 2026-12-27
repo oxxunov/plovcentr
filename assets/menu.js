@@ -180,11 +180,11 @@ const sortDishes = (arr) => arr
   .map((x) => x[0]);
 
 /* ═════════ Меню-картинки: одна готовая картинка на позицию ═════════ */
-const pageAlt = (p) => [p.title, p.weight, p.price].filter(Boolean).join(', ');
+const pageAlt = (p) => p.variants ? p.variants.map(pageAlt).join(' • ') : [p.title, p.weight, p.price].filter(Boolean).join(', ');
 function buildPage(p, list, i) {
   const b = el('button', 'pg');
   b.type = 'button';
-  b.setAttribute('aria-label', p.title ? p.title + ' — открыть' : 'Открыть картинку');
+  b.setAttribute('aria-label', p.variants ? pageAlt(p) : p.title ? p.title + ' — открыть' : 'Открыть картинку');
   if (p.w && p.h) b.style.aspectRatio = `${p.w} / ${p.h}`;
   const img = new Image();
   img.alt = pageAlt(p);
