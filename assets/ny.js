@@ -55,35 +55,28 @@ const NY_MODE = 'auto';
       br.innerHTML = `<svg viewBox="0 0 170 110"><g fill="none" stroke-linecap="round" stroke-width="2.4">${needles}<path d="M2 12 C50 26 100 40 162 52" stroke="#6B4423" stroke-width="3.2"/></g>${ball(58, 28, 20, '#C2410C')}${ball(112, 40, 32, '#B91C1C')}</svg>`;
       ph.appendChild(br);
     }
-    if (calm) return;
-    // снег
-    const cv = document.createElement('canvas'); cv.className = 'ny-snow'; cv.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(cv);
-    const ctx = cv.getContext('2d');
-    let W, H, dpr, flakes = [];
-    const resize = () => {
-      dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
-      cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const n = Math.round(Math.min(70, Math.max(26, W * H / 16000)));
-      flakes = Array.from({ length: n }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 1.2 + Math.random() * 2.6,
-        v: .35 + Math.random() * .8, s: Math.random() * 6.28, w: .4 + Math.random() * .8 }));
-    };
-    resize(); addEventListener('resize', resize);
-    let last = 0, run = true;
-    document.addEventListener('visibilitychange', () => { run = !document.hidden; if (run) requestAnimationFrame(tick); });
-    function tick(t) {
-      if (!run) return;
-      const dt = Math.min((t - last) / 16.7 || 1, 3); last = t;
-      ctx.clearRect(0, 0, W, H);
-      for (const f of flakes) {
-        f.y += f.v * dt; f.s += .012 * dt; f.x += Math.sin(f.s) * f.w * .5 * dt;
-        if (f.y > H + 5) { f.y = -5; f.x = Math.random() * W; }
-        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283);
-        ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.shadowColor = 'rgba(70,95,130,.45)'; ctx.shadowBlur = 3;
-        ctx.fill();
-      }
-      requestAnimationFrame(tick);
+    if (calm || navigator.connection?.saveData || navigator.hardwareConcurrency <= 2) return;
+    // Снег один раз при входе. Браузер двигает маленькие элементы без перерисовки холста.
+    try {
+      const key = 'snow:' + location.pathname + ':' + year;
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, '1');
+    } catch {}
+    const snow = document.createElement('div');
+    snow.className = 'ny-snow';
+    snow.setAttribute('aria-hidden','true');
+    const count = Math.min(42, Math.max(20, Math.round(innerWidth / 18)));
+    for (let i=0; i<count; i++) {
+      const flake = document.createElement('i');
+      flake.style.left = (Math.random()*100) + '%';
+      flake.style.top = (Math.random()*115-18) + '%';
+      flake.style.width = (3+Math.random()*4) + 'px';
+      flake.style.setProperty('--drift',(Math.random()*88-44) + 'px');
+      flake.style.setProperty('--fall',(110+Math.random()*180) + 'px');
+      snow.append(flake);
     }
-    requestAnimationFrame(tick);
+    document.body.append(snow);
+    setTimeout(() => snow.remove(),4700);
   });
 })();
+/* pc-build 37 */

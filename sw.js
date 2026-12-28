@@ -1,95 +1,141 @@
-// ═══ ПЛОВ ЦЕНТР — помощник браузера: меню хранится в телефоне ═══
-// Страница, шрифты, стили — сначала из телефона, свежая версия подтягивается в фоне.
-// Картинки меню (uploads/…) — навсегда из телефона: у каждой картинки своё имя,
-// новая картинка = новое имя, поэтому устареть они не могут.
-// Админка и данные меню (api/…) сюда не попадают — они всегда с сервера.
-const SHELL = 'pc-shell-b33';
-const IMGS = 'pc-img-v1';
-const SHELL_FILES = ['./', 'assets/menu.css?v=33', 'assets/menu.js?v=33', 'assets/fonts/onest.woff', 'assets/fonts/unbounded.woff', 'assets/img/hero-plov.jpg', 'assets/ny.js?v=33'];
+// Один номер выпуска у index.html, menu.json, ресурсов и рабочего кэша.
+const BUILD = 37;
+const ROOT = self.registration.scope;
+const url = path => new URL(path, ROOT).href;
+const PREFIX = 'plov:' + ROOT + ':shell:';
+const SHELL = PREFIX + BUILD;
+const IMAGES = 'plov:' + ROOT + ':photos';
+const MENU = 'menu.json?v=' + BUILD;
+const files = [
+  './', MENU, 'assets/menu.css?v=' + BUILD, 'assets/menu.js?v=' + BUILD,
+  'assets/ny.js?v=' + BUILD, 'assets/fonts/onest.woff', 'assets/fonts/unbounded.woff',
+  'assets/img/hero-plov.jpg', 'assets/img/mark.svg'
+];
+const shellUrls = new Set(files.map(url));
+const photoUrl = value => value.startsWith(url('uploads/')) && /\.(jpg|jpeg|png|svg|webp)$/i.test(value);
+const validPhoto = response => response.ok && /^image\//i.test(response.headers.get('content-type') || '');
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).catch(() => {}).then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', (e) => {
-  e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('pc-') && k !== SHELL && k !== IMGS) await caches.delete(k);
-    await self.clients.claim();
-  })());
-});
-
-const scopePath = new URL(self.registration.scope).pathname;
-function kind(url) {
-  if (url.origin !== location.origin) return null;
-  const p = url.pathname.slice(scopePath.length);
-  if (p.startsWith('uploads/')) return 'img';
-  if (p === '' || p === 'index.html' || p.startsWith('assets/menu.') || p.startsWith('assets/fonts/')) return 'shell';
-  return null; // api, admin.html, migrate.html и всё остальное — как обычно, через сеть
+async function shellResource(file, refresh) {
+  const request = new Request(url(file), {cache: refresh ? 'reload' : 'default'});
+  const response = await fetch(request);
+  if (!response.ok || response.redirected) throw Error('Не загружен ' + file);
+  const type = response.headers.get('content-type') || '';
+  if (file === './') {
+    const html = await response.clone().text();
+    if (!html.includes('name="pc-build" content="' + BUILD + '"') || !html.includes('</html>')) throw Error('Другая версия страницы');
+  } else if (file === MENU) {
+    const data = await response.clone().json();
+    if (data.build !== BUILD || !data.ok || !data.pages?.length || !data.pcats?.length ||
+        !data.pages.every(p => photoUrl(url(p.photo)))) throw Error('Не совпадает меню');
+  } else if (file.includes('assets/img/') && !validPhoto(response)) {
+    throw Error('Нет изображения');
+  } else if (file.includes('assets/fonts/')) {
+    if ((await response.clone().arrayBuffer()).byteLength < 1000 || type.includes('html')) throw Error('Нет шрифта');
+  } else if (file.includes('?v=')) {
+    if (type.includes('html') || !(await response.clone().text()).trimEnd().endsWith('/* pc-build ' + BUILD + ' */')) throw Error('Ресурс другого выпуска');
+  }
+  return response;
 }
-
-self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  const k = kind(url);
-  if (k === 'img') e.respondWith(fromImages(req));
-  else if (k === 'shell') e.respondWith(req.mode === 'navigate' ? page(req, e) : shell(req, e));
-});
-
-async function fromImages(req) {
-  const c = await caches.open(IMGS);
-  const hit = await c.match(req, { ignoreSearch: true });
+async function installShell() {
+  // Новая сборка проверяется целиком до переключения. Прежняя продолжает работать при сбое.
+  const upgrading = !!self.registration.active;
+  const responses = await Promise.all(files.map(file => shellResource(file, upgrading)));
+  const cache = await caches.open(SHELL);
+  await Promise.all(files.map((file,i) => cache.put(url(file), responses[i])));
+  await self.skipWaiting();
+}
+self.addEventListener('install', event => event.waitUntil(installShell()));
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  await self.clients.claim();
+  for (const key of await caches.keys()) {
+    if (key.startsWith(PREFIX) && key !== SHELL) await caches.delete(key);
+    if (new URL(ROOT).pathname === '/' && /^pc-shell-b\d+$/.test(key)) await caches.delete(key);
+  }
+})()));
+async function cachedResource(key) {
+  const cache = await caches.open(SHELL);
+  const hit = await cache.match(key);
   if (hit) return hit;
-  const res = await fetch(req);
-  if (res.ok) c.put(req, res.clone()).catch(() => {});
-  return res;
+  const response = await shellResource(files.find(f => url(f) === key), true);
+  await cache.put(key, response.clone()).catch(() => {});
+  return response;
 }
 
-// Ресурсы оформления: сразу из телефона, в фоне — сверка с сервером
-async function shell(req, e) {
-  const c = await caches.open(SHELL);
-  const hit = await c.match(req);
-  const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()).catch(() => {}); return res; });
-  if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
-  return net;
-}
-
-// Сама страница: свежая с сервера, но если связь медленная (дольше 2,5 с) или её нет — из телефона
-async function page(req, e) {
-  const c = await caches.open(SHELL);
-  const key = './';
-  // страницу всегда сверяем с сервером, мимо кэша браузера — иначе после обновления видна старая версия
-  const net = fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).then((res) => { if (res.ok) c.put(key, res.clone()).catch(() => {}); return res; });
-  e.waitUntil(net.catch(() => {}));
-  const hit = await c.match(key);
-  if (!hit) return net;
-  const slow = new Promise((r) => setTimeout(() => r(hit), 2500));
-  try { return await Promise.race([net.then((r) => (r.ok ? r : hit)), slow]); }
-  catch { return hit; }
-}
-
-// Страница присылает список всех картинок меню: недостающие докачиваем понемногу,
-// а те, что из меню убрали, удаляем из телефона.
-let running = null;
-self.addEventListener('message', (e) => {
-  const d = e.data || {};
-  if (d.type !== 'keep' || !Array.isArray(d.urls)) return;
-  const job = (running || Promise.resolve()).then(() => keep(d.urls, d.fetch !== false)).catch(() => {});
-  running = job;
-  e.waitUntil(job);
-});
-async function keep(list, doFetch) {
-  const c = await caches.open(IMGS);
-  const want = new Set(list.map((u) => new URL(u, self.registration.scope).href));
-  for (const r of await c.keys()) if (!want.has(r.url.split('?')[0])) await c.delete(r);
-  if (!doFetch) return;
-  const have = new Set((await c.keys()).map((r) => r.url.split('?')[0]));
-  const todo = [...want].filter((u) => !have.has(u));
-  let i = 0;
-  const worker = async () => {
-    while (i < todo.length) {
-      const u = todo[i++];
-      try { const res = await fetch(u, { credentials: 'same-origin' }); if (res.ok) await c.put(u, res); } catch {}
+// В каждой выдаче у новой фотографии новый путь. Сохраняем исходные байты.
+const pending = new Map();
+async function savePhoto(key, background) {
+  const cache = await caches.open(IMAGES).catch(() => null);
+  if (!cache && background) throw Error('Нет места для кэша');
+  const hit = cache && await cache.match(key);
+  if (hit) return hit;
+  if (pending.has(key)) return (await pending.get(key)).clone();
+  const task = (async () => {
+    const response = await fetch(key, {priority:background ? 'low' : 'auto'});
+    if (cache && validPhoto(response)) {
+      try { await cache.put(key, response.clone()); }
+      catch (err) { if (background) throw err; }
     }
-  };
-  await Promise.all([worker(), worker(), worker()]); // три картинки одновременно — не забивать связь
+    return response;
+  })();
+  pending.set(key, task);
+  try { return (await task).clone(); } finally { pending.delete(key); }
 }
+self.addEventListener('fetch', event => {
+  const req = event.request;
+  if (req.method !== 'GET' || !req.url.startsWith(ROOT)) return;
+  const key = req.url.split('?')[0];
+  if (req.mode === 'navigate' && (key === ROOT || key === url('index.html'))) {
+    event.respondWith(cachedResource(ROOT).catch(() => fetch(req)));
+  } else if (shellUrls.has(req.url)) {
+    event.respondWith(cachedResource(req.url).catch(() => fetch(req)));
+  } else if (photoUrl(key)) {
+    event.respondWith(savePhoto(key, false));
+  }
+});
+
+let running;
+async function syncPhotos(allowDownload,viewed) {
+  const shell = await caches.open(SHELL);
+  const menu = await (await shell.match(url(MENU))).json();
+  const want = new Set(menu.pages.map(p => url(p.photo)));
+  const cache = await caches.open(IMAGES);
+  // Копируем прежний кэш Домодедово без повторного скачивания.
+  if (new URL(ROOT).pathname === '/' && await caches.has('pc-img-v1')) {
+    const old = await caches.open('pc-img-v1');
+    for (const key of await old.keys()) {
+      if (!key.url.startsWith(url('uploads/'))) continue;
+      if (want.has(key.url) && !await cache.match(key)) {
+        const response = await old.match(key);
+        if (response && validPhoto(response)) await cache.put(key, response);
+      }
+      await old.delete(key);
+    }
+    if (!(await old.keys()).length) await caches.delete('pc-img-v1');
+  }
+  const have = new Set();
+  for (const key of await cache.keys()) {
+    if (want.has(key.url)) have.add(key.url);
+    else await cache.delete(key);
+  }
+  const todo = [...want].filter(key => !have.has(key) && (allowDownload || viewed.has(key)));
+  let next = 0, failures = 0;
+  async function worker() {
+    while (next < todo.length && failures < 3) {
+      const key = todo[next++];
+      try {
+        const response = await savePhoto(key, true);
+        failures = validPhoto(response) ? 0 : failures + 1;
+      } catch (e) {
+        failures = e.name === 'QuotaExceededError' ? Infinity : failures + 1;
+      }
+    }
+  }
+  await Promise.all([worker(),worker()]);
+}
+self.addEventListener('message', event => {
+  const data = event.data || {};
+  if (data.type === 'build') event.source?.postMessage({type:'build',build:BUILD});
+  if (data.type !== 'keep' || data.build !== BUILD) return;
+  if (!running) running = syncPhotos(data.download,new Set(data.viewed || [])).finally(() => {running = null;});
+  event.waitUntil(running.catch(() => {}));
+});

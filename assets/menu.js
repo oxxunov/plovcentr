@@ -1,8 +1,11 @@
-// ═══ ПЛОВ ЦЕНТР — меню · v17 ═══
-// Временная версия для GitHub Pages: меню берётся из файла menu.json рядом со страницей.
+// Плов Центр · Домодедово · GitHub Pages
+const $ = id => document.getElementById(id);
+const BUILD = Number(document.querySelector('meta[name="pc-build"]').content);
+const scope = new URL('./',location.href);
+const sessionKey = name => 'plov:' + scope.pathname + ':' + name;
+const readSession = key => { try { return sessionStorage.getItem(sessionKey(key)); } catch { return null; } };
+const remember = (key,value) => { try { sessionStorage.setItem(sessionKey(key),value); } catch {} };
 
-const $ = (id) => document.getElementById(id);
-const CACHE_KEY = 'menu_srv_v1';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let categories = [];
@@ -34,33 +37,36 @@ function rosette() {
 const ROSETTE = rosette();
 document.querySelectorAll('[data-rosette]').forEach((n) => { n.innerHTML = ROSETTE; });
 
-/* ═════════ Приветствие ═════════ */
+// Сохраняем фирменное приветствие только при первом входе за сеанс.
 (function welcome() {
   const box = $('welcome');
-  let done = false;
+  if (reduceMotion || readSession('welcome') || location.hash || document.readyState === 'complete' || performance.now() > 2000) {
+    box.remove();
+    return;
+  }
+  remember('welcome','1');
+  box.hidden = false;
+  document.body.classList.add('is-locked');
   const close = () => {
-    if (done) return;
-    done = true;
+    if (box.classList.contains('out')) return;
     clearTimeout(timer);
     box.classList.add('out');
     document.body.classList.remove('is-locked');
-    setTimeout(() => box.remove(), 750);
+    document.removeEventListener('keydown',close);
+    window.removeEventListener('wheel',close);
+    setTimeout(() => box.remove(),350);
   };
-  const timer = setTimeout(close, 4200);
-  box.addEventListener('click', close);
+  const timer = setTimeout(close,1600);
+  box.addEventListener('click',close,{once:true});
+  box.addEventListener('touchstart',close,{passive:true,once:true});
+  document.addEventListener('keydown',close);
+  window.addEventListener('wheel',close,{passive:true});
 })();
-
-/* ═════════ Вход в админку: 3 нажатия по логотипу ═════════ */
-(function adminEntry() {
-  let n = 0, t = 0;
-  $('logo').addEventListener('click', (e) => {
-    e.preventDefault();
-    n++;
-    clearTimeout(t);
-    t = setTimeout(() => (n = 0), 600);
-    if (n >= 3) { n = 0; location.href = 'admin.html'; }
-  });
-})();
+$('logo').addEventListener('click', e => {
+  e.preventDefault();
+  window.scrollTo({top:0,behavior:reduceMotion ? 'auto' : 'smooth'});
+  setActive(tabCats()[0]?.id);
+});
 
 /* ═════════ Высота липкой шапки ═════════ */
 let stickyH = 104;
@@ -72,7 +78,8 @@ function measureSticky() {
     if (rendered) watchSections();
   }
 }
-new ResizeObserver(measureSticky).observe($('header'));
+if ('ResizeObserver' in window) new ResizeObserver(measureSticky).observe($('header'));
+else window.addEventListener('resize',measureSticky);
 measureSticky();
 
 /* ═════════ Утилиты ═════════ */
@@ -107,18 +114,31 @@ const imgIO = new IntersectionObserver((entries) => {
     const img = en.target;
     imgIO.unobserve(img);
     const src = img._photo;
+    if (!src) continue;
     img._photo = null;
     photoSrc(src).then((u) => {
       img.src = u;
-      const show = () => img.classList.add('ready');
+      const show = () => {
+        img.classList.add('ready');
+        img.parentElement?.classList.add('has-photo');
+        img.parentElement?.classList.remove('unavailable');
+      };
       if (img.decode) img.decode().then(show, () => { img.complete && img.naturalWidth ? show() : fail(img); });
       else { img.onload = show; img.onerror = () => fail(img); }
     });
   }
-}, { rootMargin: '700px 0px' });
+}, { rootMargin: '380px 0px' });
 
 function fail(img) {
   const wrap = img.parentNode;
+  if (wrap?.classList.contains('pg')) {
+    wrap.classList.remove('has-photo');
+    wrap.classList.add('unavailable');
+    img.classList.remove('ready');
+    img._photo = img.getAttribute('src');
+    img.removeAttribute('src');
+    return;
+  }
   img.remove();
   if (wrap && !wrap.querySelector('.ph')) { const ph = el('div', 'ph'); ph.innerHTML = ROSETTE; wrap.prepend(ph); }
 }
@@ -184,16 +204,21 @@ const pageAlt = (p) => p.variants ? p.variants.map(pageAlt).join(' • ') : [p.t
 function buildPage(p, list, i) {
   const b = el('button', 'pg');
   b.type = 'button';
-  b.setAttribute('aria-label', p.variants ? pageAlt(p) : p.title ? p.title + ' — открыть' : 'Открыть картинку');
+  b.setAttribute('aria-label', pageAlt(p) || 'Открыть блюдо');
+  b.setAttribute('aria-haspopup','dialog');
+  const label = el('span','fallback',pageAlt(p));
+  label.setAttribute('aria-hidden','true');
+  b.append(label);
   if (p.w && p.h) b.style.aspectRatio = `${p.w} / ${p.h}`;
   const img = new Image();
   img.alt = pageAlt(p);
   img.decoding = 'async';
   if (p.w && p.h) { img.width = p.w; img.height = p.h; }
   img._photo = p.photo;
+  img.setAttribute('aria-hidden','true');
   b.append(img);
   imgIO.observe(img);
-  b.addEventListener('click', () => openViewer(list, i));
+  b.addEventListener('click', () => openViewer(list, i, b));
   return b;
 }
 
@@ -296,11 +321,13 @@ function revealPages() {
 }
 
 /* ═════════ Просмотр картинки на весь экран ═════════ */
-let vList = [], vI = 0, vOpen = false;
+let vList = [], vI = 0, vOpen = false, opener = null, closeTimer = 0;
 const viewer = $('viewer');
 function vShow() {
   const p = vList[vI];
   const img = $('v-img');
+  img.hidden = false;
+  img.onerror = () => { img.hidden = true; };
   img.src = p.photo;
   img.alt = pageAlt(p);
   // текст блюда под фото: название, вес, цена, состав
@@ -312,21 +339,29 @@ function vShow() {
   chips.hidden = !chips.children.length;
   const d = $('v-desc');
   d.replaceChildren();
+  if (p.variants) {
+    for (const variant of p.variants) d.append(el('span','v-variant',pageAlt(variant)));
+  }
   if (p.desc) { const b = el('b', '', 'Состав: '); d.append(b, p.desc); }
-  d.hidden = !p.desc;
+  d.hidden = !p.desc && !p.variants;
   $('v-info').hidden = !p.title;
-  viewer.scrollTop = 0;
+  $('v-stage').scrollTop = 0;
   $('v-count').textContent = `${vI + 1} из ${vList.length}`;
   $('v-prev').hidden = $('v-next').hidden = vList.length < 2;
   // соседние картинки — заранее, чтобы листалось без ожидания
+  if (limitedConnection() || vList.length < 2) return;
   for (const d of [1, -1]) { const n = vList[(vI + d + vList.length) % vList.length]; if (n) { const im = new Image(); im.src = n.photo; } }
 }
-function openViewer(list, i) {
+function openViewer(list, i, trigger) {
+  clearTimeout(closeTimer);
+  opener = trigger;
   vList = list; vI = i; vOpen = true;
   vShow();
   viewer.hidden = false;
   document.body.classList.add('is-locked');
-  requestAnimationFrame(() => viewer.classList.add('on'));
+  for (const node of document.querySelectorAll('header,main,footer,.skip-menu')) node.inert = true;
+  $('v-close').focus({preventScroll:true});
+  requestAnimationFrame(() => { if (vOpen) viewer.classList.add('on'); });
   history.pushState({ pcViewer: 1 }, '');
 }
 function closeViewer(fromHistory) {
@@ -334,30 +369,50 @@ function closeViewer(fromHistory) {
   vOpen = false;
   viewer.classList.remove('on');
   document.body.classList.remove('is-locked');
-  setTimeout(() => { viewer.hidden = true; $('v-img').removeAttribute('src'); }, reduceMotion ? 0 : 220);
+  for (const node of document.querySelectorAll('header,main,footer,.skip-menu')) node.inert = false;
+  if (opener?.isConnected) opener.focus({preventScroll:true});
+  closeTimer = setTimeout(() => { viewer.hidden = true; $('v-img').removeAttribute('src'); }, reduceMotion ? 0 : 220);
   if (!fromHistory && history.state && history.state.pcViewer) history.back();
 }
 const vStep = (d) => { vI = (vI + d + vList.length) % vList.length; vShow(); };
 // кнопка «Назад» на телефоне закрывает картинку, а не уходит с сайта
-window.addEventListener('popstate', () => closeViewer(true));
+window.addEventListener('popstate', () => {
+  closeViewer(true);
+  if (nextBuild) applyUpdate(nextBuild);
+});
 $('v-close').addEventListener('click', () => closeViewer());
 $('v-prev').addEventListener('click', () => vStep(-1));
 $('v-next').addEventListener('click', () => vStep(1));
 $('v-stage').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeViewer(); });
 document.addEventListener('keydown', (e) => {
   if (!vOpen) return;
+  if (['ArrowDown','ArrowUp','PageDown','PageUp','Home','End'].includes(e.key)) {
+    const stage = $('v-stage');
+    const page = stage.clientHeight * 0.75;
+    const distance = {ArrowDown:65,ArrowUp:-65,PageDown:page,PageUp:-page,Home:-stage.scrollHeight,End:stage.scrollHeight};
+    e.preventDefault();
+    stage.scrollTop += distance[e.key];
+    return;
+  }
+  if (e.key === 'Tab') {
+    const buttons = [...viewer.querySelectorAll('button:not([hidden])')];
+    const index = buttons.indexOf(document.activeElement);
+    e.preventDefault();
+    buttons[(index + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus({preventScroll:true});
+  }
   if (e.key === 'Escape') closeViewer();
   else if (e.key === 'ArrowLeft') vStep(-1);
   else if (e.key === 'ArrowRight') vStep(1);
 });
-let vX = null, vY = null;
-$('v-stage').addEventListener('touchstart', (e) => { if (e.touches.length === 1) { vX = e.touches[0].clientX; vY = e.touches[0].clientY; } else vX = null; }, { passive: true });
+const isZoomed = () => (window.visualViewport?.scale || 1) > 1.05;
+let vX = null, vY = null, startTop = 0;
+$('v-stage').addEventListener('touchstart', (e) => { if (e.touches.length === 1) { startTop = $('v-stage').scrollTop; vX = e.touches[0].clientX; vY = e.touches[0].clientY; } else vX = null; }, { passive: true });
 $('v-stage').addEventListener('touchend', (e) => {
   if (vX === null) return;
   const dx = e.changedTouches[0].clientX - vX, dy = e.changedTouches[0].clientY - vY;
   vX = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) vStep(dx < 0 ? 1 : -1);
-  else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5) closeViewer(); // смахнуть вниз — закрыть
+  if (!isZoomed() && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) vStep(dx < 0 ? 1 : -1);
+  else if (!isZoomed() && startTop === 0 && $('v-stage').scrollTop === 0 && dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5) closeViewer(); // смахнуть вниз — закрыть
 }, { passive: true });
 
 /* ═════════ Вкладки ═════════ */
@@ -371,6 +426,7 @@ function renderTabs() {
     const b = el('button', 'tab', c.name);
     b.type = 'button';
     b.dataset.cat = c.id;
+    b.setAttribute('aria-controls','section-' + c.id);
     b.addEventListener('click', () => goTo(c.id));
     tabEls.set(c.id, b);
     frag.append(b);
@@ -414,7 +470,9 @@ function setActive(id, animate = true) {
   const tab = tabEls.get(id);
   activeId = id;
   if (!tab) return;
-  prev && prev.classList.remove('on');
+  prev?.classList.remove('on');
+  prev?.removeAttribute('aria-current');
+  tab.setAttribute('aria-current','true');
   tab.classList.add('on');
   const ink = $('tab-ink');
   cancelAnimationFrame(inkFrame);
@@ -428,11 +486,18 @@ function setActive(id, animate = true) {
   });
 }
 // Пересчёт только при смене ширины (поворот экрана). Адресная строка меняет лишь высоту.
+function updateTabSize() {
+  const id = activeId;
+  activeId = null;
+  setActive(id,false);
+}
+if ('ResizeObserver' in window) new ResizeObserver(updateTabSize).observe($('tabs-inner'));
+document.fonts?.ready.then(updateTabSize);
 let lastW = innerWidth;
 window.addEventListener('resize', () => {
   if (innerWidth === lastW) return;
   lastW = innerWidth;
-  const id = activeId; activeId = null; setActive(id, false);
+  updateTabSize();
 }, { passive: true });
 
 /* Активная секция — через IntersectionObserver на тонкой линии под шапкой.
@@ -658,6 +723,7 @@ function renderInfo() {
   const showC = !!c.showContacts;
   const showR = !!c.showReviews;
   const wasHidden = $('info').hidden;
+  $('backup-contact').hidden = true;
   $('info').hidden = !(showC || showR);
   document.body.classList.toggle('has-info', showC || showR);
   if (wasHidden !== $('info').hidden && rendered) watchSections();
@@ -709,145 +775,132 @@ function renderInfo() {
 // Карта на телефоне: сначала тап, потом можно двигать — иначе палец «застревает» в карте при прокрутке меню
 $('map-shield').addEventListener('click', (e) => { e.currentTarget.remove(); });
 
-/* ═════════ Кэш IndexedDB (навсегда) + проверка версии ═════════
-   При заходе читается только крошечный документ meta/menu.
-   Версия совпала — меню берётся из телефона, сеть не нужна. */
-function idb() {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open('plovcenter', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('kv');
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  });
-}
-async function idbGet(key) {
-  try {
-    const d = await idb();
-    return await new Promise((res) => {
-      const q = d.transaction('kv').objectStore('kv').get(key);
-      q.onsuccess = () => res(q.result || null);
-      q.onerror = () => res(null);
-    });
-  } catch { return null; }
-}
-async function idbSet(key, val) {
-  try {
-    const d = await idb();
-    await new Promise((res) => {
-      const tx = d.transaction('kv', 'readwrite');
-      tx.objectStore('kv').put(val, key);
-      tx.oncomplete = res; tx.onerror = res;
-    });
-  } catch {}
-}
-
-async function getJSON(url) {
+// Встроенная текстовая версия остаётся на экране, если JSON не пришёл.
+let registration = null, requesting = false, checking = false;
+let nextBuild = 0, reloading = false, lastCheck = 0, keepTimer;
+const limitedConnection = () => {
+  const network = navigator.connection;
+  return !!network && (network.saveData || ['slow-2g','2g'].includes(network.effectiveType));
+};
+async function requestJSON(path, fresh = false) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 20000);
+  const timer = setTimeout(() => ctl.abort(),fresh ? 7000 : 15000);
   try {
-    const r = await fetch(url, { cache: 'no-store', signal: ctl.signal, credentials: 'same-origin' });
-    const j = await r.json();
-    if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
-    return j;
-  } finally { clearTimeout(t); }
+    const response = await fetch(path,{signal:ctl.signal,cache:fresh ? 'no-store' : 'default'});
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    return await response.json();
+  } finally { clearTimeout(timer); }
 }
-
-/* ═════════ Свежая версия сайта после обновления ═════════
-   В menu.json лежит номер сборки сайта (build), в странице — свой.
-   Если на сервере сборка новее, чем открытая страница, страница один раз
-   перезагружается и берёт новые файлы. */
-const PAGE_BUILD = Number((document.querySelector('meta[name="pc-build"]') || {}).content || 0);
-function checkBuild(j) {
-  const b = Number(j && j.build) || 0;
-  if (!b || b <= PAGE_BUILD) return false;
-  const key = 'pc_reload_' + b;
-  try { if (sessionStorage.getItem(key)) return false; sessionStorage.setItem(key, '1'); } catch { return false; }
-  const go = () => location.reload();
-  if (swReady) swReady.then((r) => (r ? r.update().catch(() => {}) : null)).finally(go);
-  else go();
-  return true;
-}
-
 async function load() {
-  try { localStorage.removeItem('plovcenter_menu_cache'); } catch {}
-  const cached = await idbGet(CACHE_KEY);
-  if (cached && Array.isArray(cached.dishes)) {
-    categories = cached.categories || [];
-    dishes = cached.dishes;
-    info = cached.info || null;
-    style = cached.style === 'pages' ? 'pages' : 'cards';
-    pcats = cached.pcats || [];
-    pages = cached.pages || [];
-    render();
-    renderInfo();
-  }
-
+  if (requesting) return;
+  requesting = true;
   try {
-    // сначала только номер версии — крошечный ответ
-    if (cached) {
-      try {
-        const chk = await getJSON('menu.json?check=' + Date.now());
-        if (checkBuild(chk)) return;
-        const v = chk.v;
-        if (v && cached.v === v) { keepOffline(); return; } // меню не менялось — всё уже на экране
-      } catch {}
-    }
-    const j = await getJSON('menu.json?t=' + Date.now());
-    if (checkBuild(j)) return;
-    categories = j.categories || [];
-    dishes = (j.dishes || []).sort((a, b) => (a.createdAt ?? Infinity) - (b.createdAt ?? Infinity));
-    info = j.info || null;
-    style = j.style === 'pages' ? 'pages' : 'cards';
-    pcats = j.pcats || [];
-    pages = j.pages || [];
+    const data = await requestJSON('menu.json?v=' + BUILD);
+    if (data.build > BUILD) { checkVersion(true); throw Error("Другая версия"); }
+    if (data.build !== BUILD || !data.ok || !data.pcats?.length || !data.pages?.length) throw Error('Нет меню');
+    info = data.info;
+    style = data.style;
+    pages = data.pages;
+    pcats = data.pcats;
     render();
     renderInfo();
-    idbSet(CACHE_KEY, { v: j.v, categories, dishes, info, style, pcats, pages });
-    keepOffline();
-  } catch (e) {
-    console.error(e);
-    if (!rendered) {
-      $('sections').replaceChildren();
-      $('tabs').hidden = true;
-      $('load-error').hidden = false;
+    $('load-error').hidden = true;
+    const target = readSession('resume-' + BUILD);
+    if (target) {
+      remember('resume-' + BUILD,'');
+      requestAnimationFrame(() => goTo(target));
     }
-  }
+    keepOffline();
+  } catch {
+    $('load-error').hidden = false;
+  } finally { requesting = false; }
 }
-$('retry').addEventListener('click', () => {
-  $('load-error').hidden = true;
-  load();
-});
+$('retry').addEventListener('click',load);
 
-
-/* ═════════ Всё меню — в телефон ═════════
-   Служебный помощник браузера (sw.js) хранит страницу, шрифты и все картинки меню.
-   При первом заходе картинки докачиваются в фоне, понемногу; при следующих
-   заходах всё открывается сразу из телефона, даже при плохой связи. */
-let swReady = null;
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  // если помощник браузера обновился (вышла новая версия сайта) — страница один раз перезагружается
-  const hadController = !!navigator.serviceWorker.controller;
-  let swReloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || swReloaded) return;
-    swReloaded = true;
-    location.reload();
-  });
-  swReady = navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).catch(() => null);
-}
-let offT = 0;
+// Кэш хранится в браузере в пределах свободного места. Экономия трафика — только просмотренные фото.
 function keepOffline() {
-  if (!swReady) return;
-  clearTimeout(offT);
-  offT = setTimeout(async () => {
-    const reg = await swReady;
-    if (!reg || !reg.active) return;
-    const list = style === 'pages' ? pages.map((p) => p.photo) : dishes.map((d) => d.photo);
-    const urls = [...new Set(list.filter((u) => typeof u === 'string' && u.startsWith('uploads/')))];
-    const saveData = !!(navigator.connection && navigator.connection.saveData);
-    reg.active.postMessage({ type: 'keep', urls, fetch: !saveData });
-  }, 2500); // сначала дорисовываем то, что на экране
+  clearTimeout(keepTimer);
+  if (!rendered || !navigator.onLine || !registration?.active) return;
+  keepTimer = setTimeout(() => {
+    if (document.hidden) return;
+    const viewed = [...document.querySelectorAll('button.pg img.ready')].map(img => img.src);
+    registration.active?.postMessage({type:'keep',build:BUILD,download:!limitedConnection(),viewed});
+  },3000);
 }
+
+// Активный обработчик подтверждает готовность именно этой сборки.
+// Перезагрузка одна, с возвратом в раздел. Чтение состава блюда не прерываем.
+function applyUpdate(build) {
+  if (!Number.isSafeInteger(build) || build <= BUILD || reloading) return;
+  nextBuild = build;
+  if (vOpen || document.hidden) return;
+  if (readSession('reload') === String(build) || Number(new URL(location.href).searchParams.get('pc')) >= build) return;
+  reloading = true;
+  remember('reload',String(build));
+  if (activeId && scrollY > 50) remember('resume-' + build,activeId);
+  const target = new URL(location.href);
+  target.searchParams.set('pc',build);
+  location.replace(target);
+}
+function askController() {
+  navigator.serviceWorker?.controller?.postMessage({type:'build'});
+}
+async function checkVersion(force = false) {
+  if (document.hidden || !navigator.onLine || checking || (!force && Date.now()-lastCheck < 60000)) return;
+  checking = true;
+  lastCheck = Date.now();
+  try {
+    const version = await requestJSON('version.json?check=' + Math.floor(lastCheck/60000),true);
+    if (version.build <= BUILD) return;
+    if (registration) {
+      await registration.update();
+      askController();
+    } else if (!navigator.serviceWorker?.controller) {
+      // Без Service Worker не уходим со старой страницы при неполной публикации.
+      const response = await fetch('./?pc=' + version.build,{cache:'no-store'});
+      if (response.ok && (await response.text()).includes('name="pc-build" content="' + version.build + '"')) applyUpdate(version.build);
+    }
+  } catch { /* Нет сети — продолжаем показывать сохранённое меню. */ }
+  finally { checking = false; }
+}
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  const sw = navigator.serviceWorker;
+  sw.addEventListener('message',e => {
+    if (e.source === sw.controller && e.data?.type === 'build') applyUpdate(e.data.build);
+  });
+  sw.addEventListener('controllerchange',() => {
+    askController();
+    keepOffline();
+  });
+  sw.register('sw.js',{scope:'./',updateViaCache:'none'}).then(reg => {
+    registration = reg;
+    askController();
+    return sw.ready;
+  }).then(keepOffline).catch(() => {});
+}
+const pageUrl = new URL(location.href);
+if (Number(pageUrl.searchParams.get('pc')) === BUILD) {
+  pageUrl.searchParams.delete('pc');
+  history.replaceState(history.state,'',pageUrl);
+}
+function resume() {
+  if (document.hidden) return;
+  if (nextBuild) applyUpdate(nextBuild);
+  checkVersion();
+  keepOffline();
+}
+window.addEventListener('pageshow',e => { if (e.persisted) resume(); });
+document.addEventListener('visibilitychange',resume);
+window.addEventListener('online',() => {
+  if (!rendered) load();
+  document.querySelectorAll('.pg.unavailable img').forEach(img => imgIO.observe(img));
+  if (vOpen && $('v-img').hidden) vShow();
+  checkVersion(true);
+  keepOffline();
+});
+setTimeout(checkVersion,1000);
+setInterval(checkVersion,300000);
+
 
 // первый экран: плашки и цифры проявляются при прокрутке в обе стороны
 (function revealHero() {
@@ -886,3 +939,4 @@ function keepOffline() {
 })();
 
 load();
+/* pc-build 37 */
